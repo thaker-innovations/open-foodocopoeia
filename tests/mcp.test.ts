@@ -70,6 +70,17 @@ test("MCP search and product tools return structured data", async () => {
   assert.equal(oil.body.result.structuredContent.product.pesticide_residue_requirements[0].analyte_or_requirement, "Phenthoate");
   assert.equal(oil.body.result.structuredContent.product.heavy_metal_requirements[0].analyte_or_requirement, "Lead");
 
+  // Basmati Rice has 97 residue rows: the reply stays small without the parser fields.
+  const basmati = await rpc("tools/call", { name: "get_food_product", arguments: { product_id: "576" } });
+  const record = basmati.body.result.structuredContent;
+  assert.equal(record.product.name, "Basmati Rice");
+  assert.equal(record.product.pesticide_residue_requirements.length, 97);
+  assert.deepEqual(record.product.pesticide_residue_requirements[4], {
+    analyte_or_requirement: "Azimsulfuron", canonical_code: "Q010", limit_text: "0.02*", serial_number: 5,
+  });
+  assert.ok(!/parser_strategy|parsing_confidence|raw_expression|test_method_mapping_status|null/.test(JSON.stringify(record)));
+  assert.ok(JSON.stringify(record).length < 40_000, String(JSON.stringify(record).length));
+
   const metadata = await rpc("tools/call", { name: "get_dataset_metadata", arguments: {} });
   assert.equal(metadata.body.result.structuredContent.counts.microbiological_requirements, 1809);
   assert.equal(metadata.body.result.structuredContent.counts.pesticide_residue_requirements, 4044);

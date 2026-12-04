@@ -28,6 +28,23 @@ function result(value: Record<string, unknown>) {
   };
 }
 
+/** How the parser read each row: useful for auditing the dataset, noise for a model.
+ * The full record stays on the API (/api/v1/products/{id}) and in the downloads. */
+const PARSER_FIELDS = new Set([
+  "parser_strategy", "parsing_confidence", "raw_code", "raw_expression", "test_method_mapping_status",
+]);
+
+/** A product as MCP clients get it: without parser fields and empty (null) values. */
+export function modelView(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(modelView);
+  if (value === null || typeof value !== "object") return value;
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(([key, item]) => !PARSER_FIELDS.has(key) && item !== null)
+      .map(([key, item]) => [key, modelView(item)]),
+  );
+}
+
 async function readAssetJson(env: McpEnv, request: Request, path: string): Promise<Record<string, unknown> | null> {
   const response = await env.ASSETS.fetch(new Request(new URL(path, request.url)));
   if (!response.ok) return null;
@@ -36,7 +53,7 @@ async function readAssetJson(env: McpEnv, request: Request, path: string): Promi
 
 function createServer(env: McpEnv, request: Request, searchProducts: SearchProducts): McpServer {
   const server = new McpServer(
-    { name: "open-foodocopoeia", title: "Open Food-'O'-Copoeia", version: "1.2.0" },
+    { name: "open-foodocopoeia", title: "Open Food-'O'-Copoeia", version: "1.3.0" },
     { jsonSchemaValidator: new CfWorkerJsonSchemaValidator() },
   );
 
@@ -55,7 +72,7 @@ function createServer(env: McpEnv, request: Request, searchProducts: SearchProdu
 
   server.registerTool("get_food_product", {
     title: "Get a food product",
-    description: "Get one product's hierarchy, quality and microbiological requirements, residues, contaminants, additives, fatty-acid composition, test methods, and provenance by numeric identity.",
+    description: "Get one product's hierarchy, quality and microbiological requirements, residues, contaminants, additives, fatty-acid composition, test methods, and provenance by numeric identity. Parser audit fields are left out; the API has the full record.",
     inputSchema: {
       product_id: z.string().regex(/^\d+$/).describe("Numeric product identity, for example 48 for Rice"),
     },
@@ -63,7 +80,7 @@ function createServer(env: McpEnv, request: Request, searchProducts: SearchProdu
   }, async ({ product_id }) => {
     const product = await readAssetJson(env, request, `/data/v${SNAPSHOT}/products/${product_id}.json`);
     if (!product) return { content: [{ type: "text", text: `Product ${product_id} was not found.` }], isError: true };
-    return result(product);
+    return result(modelView(product) as Record<string, unknown>);
   });
 
   server.registerTool("get_dataset_metadata", {
